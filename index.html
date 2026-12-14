@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="モンスト軌道メモ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>モンスト軌道メモ</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#1c293b;--line:#34445b;--accent:#62d5ff;--text:#f3f7fc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:12px 15px 8px;font-weight:800;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+header small{font-size:11px;color:#9fb0c5;font-weight:500}
+main{padding:0 10px 18px;max-width:900px;margin:auto}
+.toolbar,.controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:9px;margin:8px 0;display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+button,.filebtn,select{background:#2a3b52;color:var(--text);border:1px solid #49617d;border-radius:9px;padding:9px 11px;font-size:13px;font-weight:650}
+button.active{background:#075b79;border-color:var(--accent);color:white}
+button:disabled{opacity:.35}.filebtn input{display:none}
+label{font-size:12px;color:#c6d2df;display:flex;gap:6px;align-items:center}
+input[type=range]{width:95px;accent-color:var(--accent)}
+#stage{width:100%;background:#080d15;border:1px solid #34445b;border-radius:12px;overflow:hidden;position:relative;min-height:220px;display:flex;align-items:center;justify-content:center;touch-action:none}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+#empty{padding:55px 20px;text-align:center;color:#a9b8c9;font-size:14px;line-height:1.8}
+.status{font-size:12px;color:#b7c8d9;padding:3px 5px;line-height:1.6}
+.tip{font-size:11px;color:#93a6bb;padding:3px 5px}
+@media(min-width:650px){.toolbar,.controls{padding:12px}button,.filebtn,select{font-size:14px}}
+</style>
+</head>
+<body>
+<header><span>🎯 モンスト軌道メモ</span><small>スクショに線・反射軌道を表示</small></header>
+<main>
+<div class="toolbar">
+<label class="filebtn">画像を読み込む<input id="imageInput" type="file" accept="image/*"></label>
+<button id="save">画像を保存</button><button id="undo" disabled>戻す</button><button id="redo" disabled>やり直し</button><button id="clear">全消去</button>
+</div>
+<div class="toolbar" id="tools">
+<button data-tool="select" class="active">選択・移動</button>
+<button data-tool="wall">障害物を追加</button>
+<button data-tool="aim">発射方向</button>
+<button data-tool="erase">削除</button>
+</div>
+<div id="stage"><div id="empty">ゲーム画面のスクリーンショットを読み込んでください。<br>障害物を登録して、発射位置から方向を引くと反射軌道を表示します。</div><canvas id="canvas" hidden></canvas></div>
+<div class="controls">
+<label>反射回数 <select id="bounces"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+<label><input id="showPath" type="checkbox" checked> 軌道を表示</label>
+<label><input id="showWalls" type="checkbox" checked> 障害物を表示</label>
+<button id="detect">壁候補を自動検出</button>
+</div>
+<div class="status" id="status">操作：障害物追加を選び、画面上をドラッグして四角形を登録。選択・移動で位置を調整できます。</div>
+<div class="tip">※自動検出は色・輪郭からの簡易候補表示です。ゲーム内の当たり判定を完全に読み取るものではありません。候補を確認し、手動で修正してください。</div>
+</main>
+<script>
+(()=>{
+const canvas=document.querySelector('#canvas'),ctx=canvas.getContext('2d'),stage=document.querySelector('#stage');
+const $=id=>document.getElementById(id);
+let img=null, tool='select', obstacles=[], aim=null, history=[], future=[], drag=null, scale=1;
+const clone=()=>JSON.parse(JSON.stringify({obstacles,aim}));
+function snapshot(){history.push(clone());if(history.length>60)history.shift();future=[];buttons()}
+function buttons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length}
+function restore(s){obstacles=s.obstacles;aim=s.aim;draw()}
+function undo(){if(!history.length)return;future.push(clone());restore(history.pop());buttons()}
+function redo(){if(!future.length)return;history.push(clone());restore(future.pop());buttons()}
+function setStatus(t){$('status').textContent=t}
+function loadImage(file){const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{img=im;canvas.width=im.naturalWidth;canvas.height=im.naturalHeight;canvas.hidden=false;$('empty').hidden=true;obstacles=[];aim=null;history=[];future=[];buttons();draw();URL.revokeObjectURL(u);setStatus('画像を読み込みました。障害物を登録して発射方向を指定してください。')};im.src=u}
+$('imageInput').addEventListener('change',e=>{if(e.target.files[0])loadImage(e.target.files[0])});
+function draw(){if(!img)return;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);
+if($('showWalls').checked){obstacles.forEach((r,i)=>{ctx.fillStyle='rgba(255,170,45,.17)';ctx.strokeStyle='#ffb547';ctx.lineWidth=Math.max(2,canvas.width/500);ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(16,canvas.width/45)}px sans-serif`;ctx.fillText(String(i+1),r.x+5,r.y+Math.max(18,canvas.width/50));});}
+if(aim){const dx=aim.x2-aim.x1,dy=aim.y2-aim.y1;ctx.strokeStyle='#4ce2ff';ctx.lineWidth=Math.max(3,canvas.width/350);ctx.beginPath();ctx.moveTo(aim.x1,aim.y1);ctx.lineTo(aim.x2,aim.y2);ctx.stroke();dot(aim.x1,aim.y1,'#47ff9a');dot(aim.x2,aim.y2,'#4ce2ff');if($('showPath').checked)drawPath(aim.x1,aim.y1,dx,dy);}
+}
+function dot(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,Math.max(5,canvas.width/100),0,Math.PI*2);ctx.fill()}
+function rayRect(x,y,dx,dy,r){let tmin=-Infinity,tmax=Infinity,axis=null;
+for(const [p,d,min,max,a] of [[x,dx,r.x,r.x+r.w,'x'],[y,dy,r.y,r.y+r.h,'y']]){if(Math.abs(d)<1e-8){if(p<min||p>max)return null;continue}let t1=(min-p)/d,t2=(max-p)/d;if(t1>t2)[t1,t2]=[t2,t1];if(t1>tmin){tmin=t1;axis=a}tmax=Math.min(tmax,t2);if(tmin>tmax)return null}
+if(tmax<1e-5)return null;return {t:tmin>1e-5?tmin:tmax,axis};}
+function drawPath(x,y,dx,dy){let len=Math.hypot(dx,dy);if(len<2)return;dx/=len;dy/=len;ctx.save();ctx.strokeStyle='#ff4dcb';ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([canvas.width/180,canvas.width/250]);ctx.beginPath();ctx.moveTo(x,y);
+const bounds={x:0,y:0,w:canvas.width,h:canvas.height};
+for(let b=0;b<Number($('bounces').value);b++){let hits=[];let edge=rayRect(x,y,dx,dy,bounds);if(edge)hits.push({...edge,outer:true});
+obstacles.forEach(r=>{const h=rayRect(x,y,dx,dy,r);if(h)hits.push({...h,outer:false})});
+hits=hits.filter(h=>h.t>1e-4);if(!hits.length)break;hits.sort((a,b)=>a.t-b.t);let h=hits[0];x+=dx*h.t;y+=dy*h.t;ctx.lineTo(x,y);if(h.axis==='x')dx=-dx;else dy=-dy;x+=dx*.8;y+=dy*.8;}
+ctx.stroke();ctx.restore();}
+function pos(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
+function hitRect(p,r){return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
+canvas.addEventListener('pointerdown',e=>{if(!img)return;canvas.setPointerCapture(e.pointerId);const p=pos(e);
+if(tool==='wall'){snapshot();drag={type:'new',start:p};obstacles.push({x:p.x,y:p.y,w:0,h:0});}
+else if(tool==='aim'){snapshot();drag={type:'aim',start:p};aim={x1:p.x,y1:p.y,x2:p.x,y2:p.y};}
+else if(tool==='erase'){let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){snapshot();obstacles.splice(i,1);draw()}else if(aim){snapshot();aim=null;draw()}}
+else {let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){snapshot();drag={type:'move',index:i,last:p}}else if(aim&&Math.hypot(p.x-aim.x2,p.y-aim.y2)<canvas.width*.06){snapshot();drag={type:'aimMove',last:p}}}
+draw()});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=pos(e);
+if(drag.type==='new'){let r=obstacles[obstacles.length-1];r.x=Math.min(p.x,drag.start.x);r.y=Math.min(p.y,drag.start.y);r.w=Math.abs(p.x-drag.start.x);r.h=Math.abs(p.y-drag.start.y)}
+if(drag.type==='aim'){aim.x2=p.x;aim.y2=p.y}
+if(drag.type==='move'){let r=obstacles[drag.index];r.x+=p.x-drag.last.x;r.y+=p.y-drag.last.y;drag.last=p}
+if(drag.type==='aimMove'){aim.x2+=p.x-drag.last.x;aim.y2+=p.y-drag.last.y;drag.last=p}
+draw()});
+canvas.addEventListener('pointerup',()=>{if(drag?.type==='new'){const r=obstacles.at(-1);if(r.w<8||r.h<8)obstacles.pop()}drag=null;draw()});
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));setStatus(({select:'障害物をドラッグして移動できます。',wall:'画面上をドラッグして障害物の四角形を追加します。',aim:'発射位置からドラッグして方向を指定します。',erase:'削除したい障害物をタップします。'})[tool])});
+$('undo').onclick=undo;$('redo').onclick=redo;
+$('clear').onclick=()=>{if(!img)return;snapshot();obstacles=[];aim=null;draw()};
+$('bounces').onchange=draw;$('showPath').onchange=draw;$('showWalls').onchange=draw;
+$('save').onclick=()=>{if(!img)return;draw();const a=document.createElement('a');a.download='monster-strike-trajectory.png';a.href=canvas.toDataURL('image/png');a.click()};
+$('detect').onclick=()=>{if(!img)return;const w=canvas.width,h=canvas.height,step=Math.max(3,Math.floor(Math.min(w,h)/220));let data=ctx.getImageData(0,0,w,h).data;let gray=new Uint8Array(w*h);for(let y=0;y<h;y+=1)for(let x=0;x<w;x+=1){let k=(y*w+x)*4;gray[y*w+x]=(data[k]*3+data[k+1]*6+data[k+2])/10}
+let candidates=[];for(let y=step;y<h-step;y+=step)for(let x=step;x<w-step;x+=step){let i=y*w+x,g=gray[i],edge=Math.abs(g-gray[i+step])+Math.abs(g-gray[i-step])+Math.abs(g-gray[i+w*step])+Math.abs(g-gray[i-w*step]);if(edge>105){candidates.push({x,y,edge})}}
+if(!candidates.length){setStatus('輪郭候補を検出できませんでした。障害物を手動で追加してください。');return}
+candidates.sort((a,b)=>b.edge-a.edge);let added=0;snapshot();for(const c of candidates){if(added>=12)break;if(obstacles.some(r=>c.x>=r.x-20&&c.x<=r.x+r.w+20&&c.y>=r.y-20&&c.y<=r.y+r.h+20))continue;let s=step*4;obstacles.push({x:Math.max(0,c.x-s/2),y:Math.max(0,c.y-s/2),w:s,h:s});added++}draw();setStatus(`輪郭から候補を${added}個追加しました。オレンジの四角を確認し、不要なものは削除・位置調整してください。`)};
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
+</script>
+</body></html>
