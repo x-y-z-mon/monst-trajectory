@@ -21,7 +21,8 @@ button,.filebtn,select{background:#2a3b52;color:var(--text);border:1px solid #49
 button.active{background:#075b79;border-color:var(--accent);color:white}
 button:disabled{opacity:.35}.filebtn input{display:none}
 label{font-size:12px;color:#c6d2df;display:flex;gap:6px;align-items:center}
-input[type=range]{width:95px;accent-color:var(--accent)}
+input[type=range]{width:110px;accent-color:var(--accent)}
+#resizePanel{display:none;gap:12px}#resizePanel label{min-width:125px}#resizePanel input{width:100px}.sizeValue{min-width:38px;text-align:right;color:#fff;font-variant-numeric:tabular-nums}
 #stage{width:100%;background:#080d15;border:1px solid #34445b;border-radius:12px;overflow:hidden;position:relative;min-height:220px;display:flex;align-items:center;justify-content:center;touch-action:none}
 canvas{display:block;width:100%;height:auto;touch-action:none}
 #empty{padding:55px 20px;text-align:center;color:#a9b8c9;font-size:14px;line-height:1.8}
@@ -50,6 +51,12 @@ canvas{display:block;width:100%;height:auto;touch-action:none}
 <label><input id="showWalls" type="checkbox" checked> 障害物を表示</label>
 <button id="detect">壁候補を自動検出</button>
 </div>
+<div class="controls" id="resizePanel">
+<strong id="selectedLabel" style="font-size:12px">選択中の障害物</strong>
+<label>横幅 <input id="widthScale" type="range" min="25" max="300" step="5" value="100"><span class="sizeValue" id="widthValue">100%</span></label>
+<label>高さ <input id="heightScale" type="range" min="25" max="300" step="5" value="100"><span class="sizeValue" id="heightValue">100%</span></label>
+<button id="resetSize">サイズを戻す</button>
+</div>
 <div class="status" id="status">操作：障害物追加を選び、画面上をドラッグして四角形を登録。選択・移動で位置を調整できます。</div>
 <div class="tip">※自動検出は色・輪郭からの簡易候補表示です。ゲーム内の当たり判定を完全に読み取るものではありません。候補を確認し、手動で修正してください。</div>
 </main>
@@ -57,18 +64,20 @@ canvas{display:block;width:100%;height:auto;touch-action:none}
 (()=>{
 const canvas=document.querySelector('#canvas'),ctx=canvas.getContext('2d'),stage=document.querySelector('#stage');
 const $=id=>document.getElementById(id);
-let img=null, tool='select', obstacles=[], aim=null, history=[], future=[], drag=null, scale=1;
-const clone=()=>JSON.parse(JSON.stringify({obstacles,aim}));
+let img=null, tool='select', obstacles=[], aim=null, history=[], future=[], drag=null, scale=1, selectedObstacle=-1, sizeBase=null, resizeSnapshotTaken=false;
+const clone=()=>JSON.parse(JSON.stringify({obstacles,aim,selectedObstacle}));
 function snapshot(){history.push(clone());if(history.length>60)history.shift();future=[];buttons()}
 function buttons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length}
-function restore(s){obstacles=s.obstacles;aim=s.aim;draw()}
+function restore(s){obstacles=s.obstacles;aim=s.aim;selectedObstacle=s.selectedObstacle??-1;syncSizePanel();draw()}
 function undo(){if(!history.length)return;future.push(clone());restore(history.pop());buttons()}
 function redo(){if(!future.length)return;history.push(clone());restore(future.pop());buttons()}
 function setStatus(t){$('status').textContent=t}
+function syncSizePanel(){const panel=$('resizePanel');if(selectedObstacle<0||!obstacles[selectedObstacle]){panel.style.display='none';sizeBase=null;return}panel.style.display='flex';sizeBase={w:obstacles[selectedObstacle].w,h:obstacles[selectedObstacle].h};$('selectedLabel').textContent=`障害物 ${selectedObstacle+1} のサイズ`;$('widthScale').value=100;$('heightScale').value=100;$('widthValue').textContent='100%';$('heightValue').textContent='100%';resizeSnapshotTaken=false}
+function applySize(axis,value){if(selectedObstacle<0||!obstacles[selectedObstacle])return;if(!resizeSnapshotTaken){snapshot();resizeSnapshotTaken=true}const r=obstacles[selectedObstacle],v=Number(value)/100,old=axis==='w'?r.w:r.h,base=axis==='w'?sizeBase.w:sizeBase.h,next=Math.max(4,base*v);if(axis==='w'){r.x-=(next-old)/2;r.w=next;$('widthValue').textContent=value+'%'}else{r.y-=(next-old)/2;r.h=next;$('heightValue').textContent=value+'%'}draw()}
 function loadImage(file){const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{img=im;canvas.width=im.naturalWidth;canvas.height=im.naturalHeight;canvas.hidden=false;$('empty').hidden=true;obstacles=[];aim=null;history=[];future=[];buttons();draw();URL.revokeObjectURL(u);setStatus('画像を読み込みました。障害物を登録して発射方向を指定してください。')};im.src=u}
 $('imageInput').addEventListener('change',e=>{if(e.target.files[0])loadImage(e.target.files[0])});
 function draw(){if(!img)return;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);
-if($('showWalls').checked){obstacles.forEach((r,i)=>{ctx.fillStyle='rgba(255,170,45,.17)';ctx.strokeStyle='#ffb547';ctx.lineWidth=Math.max(2,canvas.width/500);ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(16,canvas.width/45)}px sans-serif`;ctx.fillText(String(i+1),r.x+5,r.y+Math.max(18,canvas.width/50));});}
+if($('showWalls').checked){obstacles.forEach((r,i)=>{ctx.fillStyle='rgba(255,170,45,.17)';ctx.strokeStyle=i===selectedObstacle?'#4ce2ff':'#ffb547';ctx.lineWidth=Math.max(i===selectedObstacle?4:2,canvas.width/500);ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(16,canvas.width/45)}px sans-serif`;ctx.fillText(String(i+1),r.x+5,r.y+Math.max(18,canvas.width/50));});}
 if(aim){const dx=aim.x2-aim.x1,dy=aim.y2-aim.y1;ctx.strokeStyle='#4ce2ff';ctx.lineWidth=Math.max(3,canvas.width/350);ctx.beginPath();ctx.moveTo(aim.x1,aim.y1);ctx.lineTo(aim.x2,aim.y2);ctx.stroke();dot(aim.x1,aim.y1,'#47ff9a');dot(aim.x2,aim.y2,'#4ce2ff');if($('showPath').checked)drawPath(aim.x1,aim.y1,dx,dy);}
 }
 function dot(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,Math.max(5,canvas.width/100),0,Math.PI*2);ctx.fill()}
@@ -84,10 +93,10 @@ ctx.stroke();ctx.restore();}
 function pos(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
 function hitRect(p,r){return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
 canvas.addEventListener('pointerdown',e=>{if(!img)return;canvas.setPointerCapture(e.pointerId);const p=pos(e);
-if(tool==='wall'){snapshot();drag={type:'new',start:p};obstacles.push({x:p.x,y:p.y,w:0,h:0});}
+if(tool==='wall'){snapshot();drag={type:'new',start:p};obstacles.push({x:p.x,y:p.y,w:0,h:0});selectedObstacle=obstacles.length-1;}
 else if(tool==='aim'){snapshot();drag={type:'aim',start:p};aim={x1:p.x,y1:p.y,x2:p.x,y2:p.y};}
-else if(tool==='erase'){let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){snapshot();obstacles.splice(i,1);draw()}else if(aim){snapshot();aim=null;draw()}}
-else {let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){snapshot();drag={type:'move',index:i,last:p}}else if(aim&&Math.hypot(p.x-aim.x2,p.y-aim.y2)<canvas.width*.06){snapshot();drag={type:'aimMove',last:p}}}
+else if(tool==='erase'){let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){snapshot();obstacles.splice(i,1);if(selectedObstacle===i)selectedObstacle=-1;else if(selectedObstacle>i)selectedObstacle--;syncSizePanel();draw()}else if(aim){snapshot();aim=null;draw()}}
+else {let i=obstacles.findLastIndex(r=>hitRect(p,r));if(i>=0){if(selectedObstacle!==i){selectedObstacle=i;syncSizePanel()}snapshot();drag={type:'move',index:i,last:p}}else if(aim&&Math.hypot(p.x-aim.x2,p.y-aim.y2)<canvas.width*.06){snapshot();drag={type:'aimMove',last:p}}}
 draw()});
 canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=pos(e);
 if(drag.type==='new'){let r=obstacles[obstacles.length-1];r.x=Math.min(p.x,drag.start.x);r.y=Math.min(p.y,drag.start.y);r.w=Math.abs(p.x-drag.start.x);r.h=Math.abs(p.y-drag.start.y)}
@@ -95,16 +104,18 @@ if(drag.type==='aim'){aim.x2=p.x;aim.y2=p.y}
 if(drag.type==='move'){let r=obstacles[drag.index];r.x+=p.x-drag.last.x;r.y+=p.y-drag.last.y;drag.last=p}
 if(drag.type==='aimMove'){aim.x2+=p.x-drag.last.x;aim.y2+=p.y-drag.last.y;drag.last=p}
 draw()});
-canvas.addEventListener('pointerup',()=>{if(drag?.type==='new'){const r=obstacles.at(-1);if(r.w<8||r.h<8)obstacles.pop()}drag=null;draw()});
+canvas.addEventListener('pointerup',()=>{if(drag?.type==='new'){const r=obstacles.at(-1);if(r.w<8||r.h<8){obstacles.pop();selectedObstacle=-1;syncSizePanel()}else syncSizePanel()}drag=null;draw()});
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));setStatus(({select:'障害物をドラッグして移動できます。',wall:'画面上をドラッグして障害物の四角形を追加します。',aim:'発射位置からドラッグして方向を指定します。',erase:'削除したい障害物をタップします。'})[tool])});
 $('undo').onclick=undo;$('redo').onclick=redo;
+$('widthScale').oninput=e=>applySize('w',e.target.value);$('heightScale').oninput=e=>applySize('h',e.target.value);$('widthScale').onchange=$('heightScale').onchange=()=>{resizeSnapshotTaken=false};$('widthScale').onpointerdown=$('heightScale').onpointerdown=()=>{resizeSnapshotTaken=false};$('resetSize').onclick=()=>{if(selectedObstacle<0||!sizeBase)return;snapshot();const r=obstacles[selectedObstacle],cx=r.x+r.w/2,cy=r.y+r.h/2;r.w=sizeBase.w;r.h=sizeBase.h;r.x=cx-r.w/2;r.y=cy-r.h/2;$('widthScale').value=100;$('heightScale').value=100;$('widthValue').textContent=$('heightValue').textContent='100%';draw()};
 $('clear').onclick=()=>{if(!img)return;snapshot();obstacles=[];aim=null;draw()};
 $('bounces').onchange=draw;$('showPath').onchange=draw;$('showWalls').onchange=draw;
-$('save').onclick=()=>{if(!img)return;draw();const a=document.createElement('a');a.download='monster-strike-trajectory.png';a.href=canvas.toDataURL('image/png');a.click()};
+$('save').onclick=async()=>{if(!img){setStatus('先にゲーム画面の画像を読み込んでください。');return}draw();$('save').disabled=true;setStatus('画像を準備しています…');try{const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('画像を作成できませんでした');const file=new File([blob],'monster-strike-trajectory.png',{type:'image/png'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){await navigator.share({files:[file],title:'モンスト軌道メモ'});setStatus('共有メニューを開きました。「画像を保存」を選ぶと写真アプリに保存できます。')}else{const url=URL.createObjectURL(blob);const win=window.open(url,'_blank');if(!win){const a=document.createElement('a');a.href=url;a.download=file.name;a.click()}setStatus('画像を開きました。共有ボタンから「画像を保存」を選んでください。');setTimeout(()=>URL.revokeObjectURL(url),60000)}}catch(err){if(err.name==='AbortError'){setStatus('共有をキャンセルしました。画像は保存されていません。')}else{console.error(err);setStatus('画像を共有できませんでした。Safariで開き直して、もう一度お試しください。')}}finally{$('save').disabled=false}};
 $('detect').onclick=()=>{if(!img)return;const w=canvas.width,h=canvas.height,step=Math.max(3,Math.floor(Math.min(w,h)/220));let data=ctx.getImageData(0,0,w,h).data;let gray=new Uint8Array(w*h);for(let y=0;y<h;y+=1)for(let x=0;x<w;x+=1){let k=(y*w+x)*4;gray[y*w+x]=(data[k]*3+data[k+1]*6+data[k+2])/10}
 let candidates=[];for(let y=step;y<h-step;y+=step)for(let x=step;x<w-step;x+=step){let i=y*w+x,g=gray[i],edge=Math.abs(g-gray[i+step])+Math.abs(g-gray[i-step])+Math.abs(g-gray[i+w*step])+Math.abs(g-gray[i-w*step]);if(edge>105){candidates.push({x,y,edge})}}
 if(!candidates.length){setStatus('輪郭候補を検出できませんでした。障害物を手動で追加してください。');return}
-candidates.sort((a,b)=>b.edge-a.edge);let added=0;snapshot();for(const c of candidates){if(added>=12)break;if(obstacles.some(r=>c.x>=r.x-20&&c.x<=r.x+r.w+20&&c.y>=r.y-20&&c.y<=r.y+r.h+20))continue;let s=step*4;obstacles.push({x:Math.max(0,c.x-s/2),y:Math.max(0,c.y-s/2),w:s,h:s});added++}draw();setStatus(`輪郭から候補を${added}個追加しました。オレンジの四角を確認し、不要なものは削除・位置調整してください。`)};
+candidates.sort((a,b)=>b.edge-a.edge);let added=0;snapshot();for(const c of candidates){if(added>=12)break;if(obstacles.some(r=>c.x>=r.x-20&&c.x<=r.x+r.w+20&&c.y>=r.y-20&&c.y<=r.y+r.h+20))continue;let s=step*4;obstacles.push({x:Math.max(0,c.x-s/2),y:Math.max(0,c.y-s/2),w:s,h:s});added++}selectedObstacle=-1;syncSizePanel();draw();setStatus(`輪郭から候補を${added}個追加しました。オレンジの四角を確認し、不要なものは削除・位置調整してください。`)};
+syncSizePanel();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
 </script>
