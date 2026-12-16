@@ -23,6 +23,7 @@ button:disabled{opacity:.35}.filebtn input{display:none}
 label{font-size:12px;color:#c6d2df;display:flex;gap:6px;align-items:center}
 input[type=range]{width:110px;accent-color:var(--accent)}
 #resizePanel{display:none;gap:12px}#resizePanel label{min-width:125px}#resizePanel input{width:100px}.sizeValue{min-width:38px;text-align:right;color:#fff;font-variant-numeric:tabular-nums}
+#layoutPanel{display:flex;gap:7px;flex-wrap:wrap;align-items:center}#layoutName{min-width:130px;max-width:190px;width:42%;background:#101827;color:#fff;border:1px solid #49617d;border-radius:9px;padding:9px;font-size:13px}#layoutList{min-width:130px;max-width:220px}
 #stage{width:100%;background:#080d15;border:1px solid #34445b;border-radius:12px;overflow:hidden;position:relative;min-height:220px;display:flex;align-items:center;justify-content:center;touch-action:none}
 canvas{display:block;width:100%;height:auto;touch-action:none}
 #empty{padding:55px 20px;text-align:center;color:#a9b8c9;font-size:14px;line-height:1.8}
@@ -49,7 +50,15 @@ canvas{display:block;width:100%;height:auto;touch-action:none}
 <label>反射回数 <select id="bounces"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option selected>10</option></select></label>
 <label><input id="showPath" type="checkbox" checked> 軌道を表示</label>
 <label><input id="showWalls" type="checkbox" checked> 障害物を表示</label>
-<button id="detect">壁候補を自動検出</button>
+
+</div>
+<div class="controls" id="layoutPanel">
+<strong style="font-size:12px;width:100%">障害物配置の保存・呼び出し</strong>
+<input id="layoutName" type="text" maxlength="30" placeholder="保存名（例：第1ステージ）">
+<button id="saveLayout">配置を保存</button>
+<select id="layoutList" aria-label="保存した配置"><option value="">保存した配置を選択</option></select>
+<button id="loadLayout">呼び出す</button><button id="deleteLayout">削除</button>
+<div class="tip" style="width:100%;padding:0">手動で調整した四角形を、このiPhone・このブラウザに保存します。画像を読み込んでから呼び出してください。</div>
 </div>
 <div class="controls" id="resizePanel">
 <strong id="selectedLabel" style="font-size:12px">選択中の障害物</strong>
@@ -58,7 +67,7 @@ canvas{display:block;width:100%;height:auto;touch-action:none}
 <button id="resetSize">サイズを戻す</button>
 </div>
 <div class="status" id="status">操作：障害物追加を選び、画面上をドラッグして四角形を登録。選択・移動で位置を調整できます。</div>
-<div class="tip">※自動検出は色・輪郭からの簡易候補表示です。ゲーム内の当たり判定を完全に読み取るものではありません。候補を確認し、手動で修正してください。</div>
+<div class="tip">※障害物は手動で追加・調整してください。調整後に名前を付けて保存すると、次回から呼び出せます。</div>
 </main>
 <script>
 (()=>{
@@ -111,10 +120,31 @@ $('widthScale').oninput=e=>applySize('w',e.target.value);$('heightScale').oninpu
 $('clear').onclick=()=>{if(!img)return;snapshot();obstacles=[];aim=null;draw()};
 $('bounces').onchange=draw;$('showPath').onchange=draw;$('showWalls').onchange=draw;
 $('save').onclick=async()=>{if(!img){setStatus('先にゲーム画面の画像を読み込んでください。');return}draw();$('save').disabled=true;setStatus('画像を準備しています…');try{const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('画像を作成できませんでした');const file=new File([blob],'monster-strike-trajectory.png',{type:'image/png'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){await navigator.share({files:[file],title:'モンスト軌道メモ'});setStatus('共有メニューを開きました。「画像を保存」を選ぶと写真アプリに保存できます。')}else{const url=URL.createObjectURL(blob);const win=window.open(url,'_blank');if(!win){const a=document.createElement('a');a.href=url;a.download=file.name;a.click()}setStatus('画像を開きました。共有ボタンから「画像を保存」を選んでください。');setTimeout(()=>URL.revokeObjectURL(url),60000)}}catch(err){if(err.name==='AbortError'){setStatus('共有をキャンセルしました。画像は保存されていません。')}else{console.error(err);setStatus('画像を共有できませんでした。Safariで開き直して、もう一度お試しください。')}}finally{$('save').disabled=false}};
-$('detect').onclick=()=>{if(!img)return;const w=canvas.width,h=canvas.height,step=Math.max(3,Math.floor(Math.min(w,h)/220));let data=ctx.getImageData(0,0,w,h).data;let gray=new Uint8Array(w*h);for(let y=0;y<h;y+=1)for(let x=0;x<w;x+=1){let k=(y*w+x)*4;gray[y*w+x]=(data[k]*3+data[k+1]*6+data[k+2])/10}
-let candidates=[];for(let y=step;y<h-step;y+=step)for(let x=step;x<w-step;x+=step){let i=y*w+x,g=gray[i],edge=Math.abs(g-gray[i+step])+Math.abs(g-gray[i-step])+Math.abs(g-gray[i+w*step])+Math.abs(g-gray[i-w*step]);if(edge>105){candidates.push({x,y,edge})}}
-if(!candidates.length){setStatus('輪郭候補を検出できませんでした。障害物を手動で追加してください。');return}
-candidates.sort((a,b)=>b.edge-a.edge);let added=0;snapshot();for(const c of candidates){if(added>=12)break;if(obstacles.some(r=>c.x>=r.x-20&&c.x<=r.x+r.w+20&&c.y>=r.y-20&&c.y<=r.y+r.h+20))continue;let s=step*4;obstacles.push({x:Math.max(0,c.x-s/2),y:Math.max(0,c.y-s/2),w:s,h:s});added++}selectedObstacle=-1;syncSizePanel();draw();setStatus(`輪郭から候補を${added}個追加しました。オレンジの四角を確認し、不要なものは削除・位置調整してください。`)};
+const LAYOUT_KEY='monst-trajectory-obstacle-layouts-v1';
+function getLayouts(){try{return JSON.parse(localStorage.getItem(LAYOUT_KEY)||'[]')}catch{return []}}
+function refreshLayouts(selected=''){
+ const list=$('layoutList'),layouts=getLayouts();list.innerHTML='<option value="">保存した配置を選択</option>';
+ layouts.forEach((item,index)=>{const opt=document.createElement('option');opt.value=String(index);opt.textContent=item.name;list.appendChild(opt)});
+ if(selected!==''&&layouts[selected])list.value=String(selected);
+}
+$('saveLayout').onclick=()=>{
+ if(!img){setStatus('先にゲーム画面の画像を読み込んでください。');return}
+ if(!obstacles.length){setStatus('保存する障害物がありません。先に四角形を追加してください。');return}
+ const name=$('layoutName').value.trim();if(!name){setStatus('保存名を入力してください。');$('layoutName').focus();return}
+ const layouts=getLayouts(),entry={name,width:canvas.width,height:canvas.height,obstacles:obstacles.map(r=>({x:r.x/canvas.width,y:r.y/canvas.height,w:r.w/canvas.width,h:r.h/canvas.height})),updatedAt:Date.now()};
+ const existing=layouts.findIndex(x=>x.name===name);if(existing>=0){if(!confirm(`「${name}」を上書きしますか？`))return;layouts[existing]=entry;localStorage.setItem(LAYOUT_KEY,JSON.stringify(layouts));refreshLayouts(existing)}else{layouts.push(entry);localStorage.setItem(LAYOUT_KEY,JSON.stringify(layouts));refreshLayouts(layouts.length-1)}
+ setStatus(`障害物配置「${name}」を保存しました。次回から呼び出せます。`);
+};
+$('loadLayout').onclick=()=>{
+ if(!img){setStatus('先にゲーム画面の画像を読み込んでください。');return}
+ if($('layoutList').value===''){setStatus('呼び出す配置を選択してください。');return}const index=Number($('layoutList').value),layouts=getLayouts(),entry=layouts[index];if(!entry){setStatus('呼び出す配置を選択してください。');return}
+ snapshot();obstacles=entry.obstacles.map(r=>({x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height}));selectedObstacle=-1;aim=null;syncSizePanel();draw();setStatus(`障害物配置「${entry.name}」を呼び出しました。必要に応じて位置や大きさを調整してください。`);
+};
+$('deleteLayout').onclick=()=>{
+ if($('layoutList').value===''){setStatus('削除する配置を選択してください。');return}const index=Number($('layoutList').value),layouts=getLayouts();if(!layouts[index]){setStatus('削除する配置を選択してください。');return}
+ const name=layouts[index].name;if(!confirm(`保存した配置「${name}」を削除しますか？`))return;layouts.splice(index,1);localStorage.setItem(LAYOUT_KEY,JSON.stringify(layouts));refreshLayouts();setStatus(`「${name}」を削除しました。`);
+};
+refreshLayouts();
 syncSizePanel();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
