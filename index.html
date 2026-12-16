@@ -46,7 +46,7 @@ canvas{display:block;width:100%;height:auto;touch-action:none}
 </div>
 <div id="stage"><div id="empty">ゲーム画面のスクリーンショットを読み込んでください。<br>障害物を登録して、発射位置から方向を引くと反射軌道を表示します。</div><canvas id="canvas" hidden></canvas></div>
 <div class="controls">
-<label>反射回数 <select id="bounces"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+<label>反射回数 <select id="bounces"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option selected>10</option></select></label>
 <label><input id="showPath" type="checkbox" checked> 軌道を表示</label>
 <label><input id="showWalls" type="checkbox" checked> 障害物を表示</label>
 <button id="detect">壁候補を自動検出</button>
@@ -84,7 +84,7 @@ function dot(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,Math.max(5,canva
 function rayRect(x,y,dx,dy,r){let tmin=-Infinity,tmax=Infinity,axis=null;
 for(const [p,d,min,max,a] of [[x,dx,r.x,r.x+r.w,'x'],[y,dy,r.y,r.y+r.h,'y']]){if(Math.abs(d)<1e-8){if(p<min||p>max)return null;continue}let t1=(min-p)/d,t2=(max-p)/d;if(t1>t2)[t1,t2]=[t2,t1];if(t1>tmin){tmin=t1;axis=a}tmax=Math.min(tmax,t2);if(tmin>tmax)return null}
 if(tmax<1e-5)return null;return {t:tmin>1e-5?tmin:tmax,axis};}
-function drawPath(x,y,dx,dy){let len=Math.hypot(dx,dy);if(len<2)return;dx/=len;dy/=len;ctx.save();ctx.strokeStyle='#ff4dcb';ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([canvas.width/180,canvas.width/250]);ctx.beginPath();ctx.moveTo(x,y);
+function drawPath(x,y,dx,dy){let len=Math.hypot(dx,dy);if(len<2)return;dx/=len;dy/=len;ctx.save();ctx.strokeStyle='#ff4dcb';ctx.lineWidth=Math.max(6,canvas.width/225);ctx.setLineDash([canvas.width/180,canvas.width/250]);ctx.beginPath();ctx.moveTo(x,y);
 const bounds={x:0,y:0,w:canvas.width,h:canvas.height};
 for(let b=0;b<Number($('bounces').value);b++){let hits=[];let edge=rayRect(x,y,dx,dy,bounds);if(edge)hits.push({...edge,outer:true});
 obstacles.forEach(r=>{const h=rayRect(x,y,dx,dy,r);if(h)hits.push({...h,outer:false})});
